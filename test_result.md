@@ -102,7 +102,7 @@
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
 
-user_problem_statement: "Test the AI-Based Timetable Generation System backend thoroughly with focus on authentication, file upload, and AI timetable generation engine implementing 4 core optimization rules."
+user_problem_statement: "Test the comprehensive AI-Based Timetable Generation System frontend thoroughly. This is a sophisticated admin panel with multiple pages and complex functionality including login system, dashboard, timetable generation, view timetables, and data management."
 
 backend:
   - task: "Authentication System"
