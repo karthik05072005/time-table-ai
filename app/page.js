@@ -52,24 +52,30 @@ export default function App() {
 
   const handleLogin = async (e) => {
     e.preventDefault()
+    console.log('Login form submitted with:', loginData)
     try {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(loginData)
       })
+      console.log('Login response status:', response.status)
       const result = await response.json()
+      console.log('Login response data:', result)
       
       if (response.ok) {
         localStorage.setItem('adminToken', result.token)
         setIsAuthenticated(true)
         setCurrentPage('dashboard')
+        console.log('Login successful, redirecting to dashboard')
         toast.success('Login successful!')
       } else {
+        console.log('Login failed:', result.error)
         toast.error(result.error || 'Login failed')
       }
     } catch (error) {
-      toast.error('Login failed')
+      console.error('Login error:', error)
+      toast.error('Login failed: ' + error.message)
     }
   }
 
