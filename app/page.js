@@ -283,6 +283,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-background">
+      <Toaster />
       {/* Sidebar */}
       <div className="fixed left-0 top-0 h-full w-64 bg-slate-900 text-white p-4">
         <div className="flex items-center gap-2 mb-8">
