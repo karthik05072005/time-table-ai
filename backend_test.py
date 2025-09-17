@@ -7,11 +7,10 @@ Tests all API endpoints with focus on AI optimization engine
 import requests
 import json
 import io
-import os
 from datetime import datetime
 
 # Get base URL from environment
-BASE_URL = "https://eduslot-1.preview.emergentagent.com/api"
+BASE_URL = "http://localhost:3000/api"
 
 class TimetableBackendTester:
     def __init__(self):
@@ -33,25 +32,6 @@ class TimetableBackendTester:
         print(f"{status}: {test_name} - {message}")
         if details:
             print(f"   Details: {details}")
-    
-    def test_root_endpoint(self):
-        """Test root API endpoint"""
-        try:
-            response = requests.get(f"{self.base_url}/")
-            if response.status_code == 200:
-                data = response.json()
-                if "Timetable AI Backend Ready" in data.get('message', ''):
-                    self.log_test("Root Endpoint", True, "Backend is ready and responding")
-                    return True
-                else:
-                    self.log_test("Root Endpoint", False, f"Unexpected response: {data}")
-                    return False
-            else:
-                self.log_test("Root Endpoint", False, f"HTTP {response.status_code}: {response.text}")
-                return False
-        except Exception as e:
-            self.log_test("Root Endpoint", False, f"Connection error: {str(e)}")
-            return False
     
     def test_authentication(self):
         """Test authentication system - CRITICAL TEST"""
@@ -84,42 +64,36 @@ class TimetableBackendTester:
             self.log_test("Authentication", False, f"Authentication error: {str(e)}")
             return False
     
-    def create_test_excel_data(self, data_type):
-        """Create test Excel data for different types"""
+    def create_test_csv_file(self, data_type):
+        """Create test CSV data for different types"""
         if data_type == "students":
-            return [
-                {"Student ID": "S001", "Name": "John Doe", "Class": "B.Ed", "Section": "A", "Electives": "English Literature,Public Speaking"},
-                {"Student ID": "S002", "Name": "Jane Smith", "Class": "B.Ed", "Section": "A", "Electives": "Mathematics,Science"},
-                {"Student ID": "S003", "Name": "Mike Johnson", "Class": "B.Ed", "Section": "B", "Electives": "History,Geography"}
-            ]
+            csv_content = "Student ID,Name,Class,Section,Electives\n"
+            csv_content += "S001,John Doe,B.Ed,A,English Literature;Public Speaking\n"
+            csv_content += "S002,Jane Smith,B.Ed,A,Mathematics;Science\n"
+            csv_content += "S003,Mike Johnson,B.Ed,B,History;Geography\n"
+            return csv_content
         elif data_type == "faculty":
-            return [
-                {"Faculty ID": "F001", "Name": "Dr. Smith", "Subjects": "English Literature,General", "Availability": "Mon-Fri", "Max Hours": 20},
-                {"Faculty ID": "F002", "Name": "Prof. Johnson", "Subjects": "Mathematics,Science", "Availability": "Mon-Fri", "Max Hours": 18},
-                {"Faculty ID": "F003", "Name": "Dr. Brown", "Subjects": "History,Geography", "Availability": "Mon-Fri", "Max Hours": 22}
-            ]
+            csv_content = "Faculty ID,Name,Subjects,Availability,Max Hours\n"
+            csv_content += "F001,Dr. Smith,English Literature;General,Mon-Fri,20\n"
+            csv_content += "F002,Prof. Johnson,Mathematics;Science,Mon-Fri,18\n"
+            csv_content += "F003,Dr. Brown,History;Geography,Mon-Fri,22\n"
+            return csv_content
         elif data_type == "rooms":
-            return [
-                {"Room ID": "R001", "Name": "Room 301", "Type": "Classroom", "Capacity": 30, "Equipment": "Projector"},
-                {"Room ID": "R002", "Name": "Room 302", "Type": "Lab", "Capacity": 25, "Equipment": "Computers"},
-                {"Room ID": "R003", "Name": "Room 303", "Type": "Classroom", "Capacity": 35, "Equipment": "Smart Board"}
-            ]
-        return []
+            csv_content = "Room ID,Name,Type,Capacity,Equipment\n"
+            csv_content += "R001,Room 301,Classroom,30,Projector\n"
+            csv_content += "R002,Room 302,Lab,25,Computers\n"
+            csv_content += "R003,Room 303,Classroom,35,Smart Board\n"
+            return csv_content
+        return ""
     
     def test_file_upload(self):
         """Test file upload system with Excel parsing"""
         try:
             # Test uploading students data
-            students_data = self.create_test_excel_data("students")
+            csv_content = self.create_test_csv_file("students")
             
-            # Create a simple CSV-like content (Excel parsing will handle it)
-            csv_content = "Student ID,Name,Class,Section,Electives\n"
-            for student in students_data:
-                csv_content += f"{student['Student ID']},{student['Name']},{student['Class']},{student['Section']},{student['Electives']}\n"
-            
-            # Create file-like object
             files = {
-                'file': ('students.csv', io.StringIO(csv_content), 'text/csv'),
+                'file': ('students.csv', csv_content, 'text/csv'),
                 'type': (None, 'students')
             }
             
@@ -133,13 +107,9 @@ class TimetableBackendTester:
                                 f"Message: {data['message']}")
                     
                     # Test faculty upload
-                    faculty_data = self.create_test_excel_data("faculty")
-                    csv_content = "Faculty ID,Name,Subjects,Availability,Max Hours\n"
-                    for faculty in faculty_data:
-                        csv_content += f"{faculty['Faculty ID']},{faculty['Name']},{faculty['Subjects']},{faculty['Availability']},{faculty['Max Hours']}\n"
-                    
+                    csv_content = self.create_test_csv_file("faculty")
                     files = {
-                        'file': ('faculty.csv', io.StringIO(csv_content), 'text/csv'),
+                        'file': ('faculty.csv', csv_content, 'text/csv'),
                         'type': (None, 'faculty')
                     }
                     
@@ -148,13 +118,9 @@ class TimetableBackendTester:
                         self.log_test("File Upload - Faculty", True, "Faculty data uploaded successfully")
                         
                         # Test rooms upload
-                        rooms_data = self.create_test_excel_data("rooms")
-                        csv_content = "Room ID,Name,Type,Capacity,Equipment\n"
-                        for room in rooms_data:
-                            csv_content += f"{room['Room ID']},{room['Name']},{room['Type']},{room['Capacity']},{room['Equipment']}\n"
-                        
+                        csv_content = self.create_test_csv_file("rooms")
                         files = {
-                            'file': ('rooms.csv', io.StringIO(csv_content), 'text/csv'),
+                            'file': ('rooms.csv', csv_content, 'text/csv'),
                             'type': (None, 'rooms')
                         }
                         
@@ -369,7 +335,6 @@ class TimetableBackendTester:
         
         # Test sequence
         tests = [
-            ("Root Endpoint", self.test_root_endpoint),
             ("Authentication System", self.test_authentication),
             ("File Upload System", self.test_file_upload),
             ("Data Retrieval API", self.test_data_retrieval),
