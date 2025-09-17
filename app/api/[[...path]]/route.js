@@ -281,10 +281,13 @@ export async function OPTIONS() {
 }
 
 // Route handler function
-async function handleRoute(request, { params }) {
-  const { path = [] } = params
+async function handleRoute(request, context) {
+  const { params } = context || {}
+  const { path = [] } = params || {}
   const route = `/${path.join('/')}`
   const method = request.method
+
+  console.log(`API Request: ${method} ${route}`)
 
   try {
     const db = await connectToMongo()
