@@ -31,6 +31,11 @@ dist/
 dist
 
 # Environment files (comprehensive coverage)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
 *token.json*
 *credentials.json*
 
@@ -39,17 +44,22 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+logs
+*.log
 dump.rdb
 
 # System files
 .DS_Store
 *.pem
+Thumbs.db
 
 # Python
 __pycache__/
 *pyc*
 venv/
 .venv/
+*.py[cod]
+*$py.class
 
 # Development tools
 chainlit.md
@@ -62,6 +72,9 @@ chainlit.md
 
 # Data and databases
 agenthub/agents/youtube/db
+*.db
+*.sqlite
+*.sqlite3
 
 # Archive files and large assets
 **/*.zip
@@ -79,3 +92,15 @@ agenthub/agents/youtube/db
 android-sdk/ node_modules/@next/swc-linux-arm64-gnu/next-swc.linux-arm64-gnu.node
 node_modules/@next/swc-linux-arm64-musl/next-swc.linux-arm64-musl.node
 node_modules/@next/swc-linux-arm64-gnu/next-swc.linux-arm64-gnu.node
+
+# Temporary files
+query
+start
+
+# Test results and temporary files
+test_result.md
+backend_test.py
+
+# Emergent/temporary directories
+.emergent/
+node_modules/@next/swc-win32-x64-msvc/next-swc.win32-x64-msvc.node

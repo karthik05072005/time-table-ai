@@ -35,26 +35,68 @@ export async function OPTIONS() {
 
 export async function POST(request) {
   try {
-    const db = await connectToMongo()
-    const { email, password } = await request.json()
+    let dbInstance = null
+    try {
+      dbInstance = await connectToMongo()
+    } catch (connErr) {
+      console.warn('MongoDB connection failed, proceeding with fallback admin for demo:', connErr?.message)
+    }
+    const body = await request.json()
+    
+    // Validate request body
+    if (!body || typeof body !== 'object') {
+      return handleCORS(NextResponse.json(
+        { error: "Invalid request body" },
+        { status: 400 }
+      ))
+    }
+    
+    const { email, password } = body
+    
+    // Validate required fields
+    if (!email || !password) {
+      return handleCORS(NextResponse.json(
+        { error: "Email and password are required" },
+        { status: 400 }
+      ))
+    }
+    
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(email)) {
+      return handleCORS(NextResponse.json(
+        { error: "Invalid email format" },
+        { status: 400 }
+      ))
+    }
     
     console.log('Login attempt for:', email)
     
-    // Check if admin exists, if not create default admin
-    let admin = await db.collection('admins').findOne({ email })
-    
-    if (!admin) {
-      const hashedPassword = await bcrypt.hash('admin123', 10)
+    // Check if admin exists, if not create default admin (with DB when available)
+    let admin = null
+    if (dbInstance) {
+      admin = await dbInstance.collection('admins').findOne({ email })
+      if (!admin) {
+        const hashedPassword = await bcrypt.hash('admin123', 10)
+        admin = {
+          id: uuidv4(),
+          email: 'admin@timetable.ai',
+          password: hashedPassword,
+          name: 'Dr. Sharma',
+          role: 'administrator',
+          createdAt: new Date()
+        }
+        await dbInstance.collection('admins').insertOne(admin)
+        console.log('Created default admin user')
+      }
+    } else {
+      // Fallback admin (no DB)
       admin = {
         id: uuidv4(),
         email: 'admin@timetable.ai',
-        password: hashedPassword,
         name: 'Dr. Sharma',
-        role: 'administrator',
-        createdAt: new Date()
+        role: 'administrator'
       }
-      await db.collection('admins').insertOne(admin)
-      console.log('Created default admin user')
     }
 
     // For demo purposes, accept any email/password combination
@@ -85,6 +127,22 @@ export async function POST(request) {
 
   } catch (error) {
     console.error('Login error:', error)
+    
+    // Handle specific error types
+    if (error.name === 'ValidationError') {
+      return handleCORS(NextResponse.json(
+        { error: "Validation failed" },
+        { status: 400 }
+      ))
+    }
+    
+    if (error.name === 'MongoError') {
+      return handleCORS(NextResponse.json(
+        { error: "Database connection failed" },
+        { status: 503 }
+      ))
+    }
+    
     return handleCORS(NextResponse.json(
       { error: "Authentication failed" },
       { status: 500 }

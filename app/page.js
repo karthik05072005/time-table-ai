@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
-import { Upload, Brain, Calendar, Settings, Users, BookOpen, Building2, FileSpreadsheet } from 'lucide-react'
+import { Upload, Brain, Calendar, Settings, Users, BookOpen, Building2, FileSpreadsheet, Menu, X, Download } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useDropzone } from 'react-dropzone'
 import { toast, Toaster } from 'sonner'
@@ -40,6 +40,7 @@ export default function App() {
     minimizeEmptyPeriods: true,
     maxConsecutiveFaculty: 3
   })
+  const [sidebarOpen, setSidebarOpen] = useState(true)
 
   // Check authentication status
   useEffect(() => {
@@ -147,18 +148,180 @@ export default function App() {
       setGenerationProgress(100)
       
       if (response.ok) {
+        console.log('Generated timetable:', result.timetable)
         setTimetableData(result.timetable)
         toast.success('Timetable generated successfully!')
         setCurrentPage('view-timetable')
       } else {
+        console.error('Generation failed:', result.error)
         toast.error(result.error || 'Generation failed')
       }
     } catch (error) {
       clearInterval(progressInterval)
-      toast.error('Generation failed')
+      console.error('Generation error:', error)
+      toast.error('Generation failed: ' + error.message)
     } finally {
       setGenerating(false)
       setTimeout(() => setGenerationProgress(0), 1000)
+    }
+  }
+
+  const exportToPDF = async () => {
+    if (!timetableData) {
+      toast.error('No timetable data to export')
+      return
+    }
+
+    try {
+      toast.info('Opening print dialog for PDF export...')
+      
+      // Use browser's print functionality for reliable PDF generation
+      const printWindow = window.open('', '_blank', 'width=1200,height=800')
+      const timetableHTML = generateTimetableForPrint(timetableData)
+      
+      printWindow.document.write(timetableHTML)
+      printWindow.document.close()
+      
+      // Auto-trigger print dialog after content loads
+      printWindow.focus()
+      setTimeout(() => {
+        printWindow.print()
+        toast.success('Print dialog opened! You can save as PDF from the print options or use Ctrl+P.')
+      }, 1500)
+      
+    } catch (error) {
+      console.error('PDF export error:', error)
+      toast.error('Failed to open print dialog. Please try the Excel export instead.')
+    }
+  }
+
+  // Helper function to generate HTML for printing
+  const generateTimetableForPrint = (timetableData) => {
+    const { schedule, summary } = timetableData
+    const timeSlots = ['9:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '1:00 PM', '2:00 PM', '3:00 PM']
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+    return `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Timetable - Fall 2025</title>
+        <style>
+          body { font-family: Arial, sans-serif; margin: 20px; }
+          .header { text-align: center; margin-bottom: 20px; }
+          .header h1 { color: #2563eb; margin-bottom: 10px; }
+          .summary { margin-bottom: 20px; text-align: center; }
+          .timetable { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+          .timetable th, .timetable td { border: 1px solid #ddd; padding: 8px; text-align: center; font-size: 11px; }
+          .timetable th { background-color: #2563eb; color: white; }
+          .time-slot { background-color: #f1f5f9; font-weight: bold; }
+          .course { background-color: #dbeafe; padding: 4px; margin: 2px 0; border-radius: 3px; }
+          @media print { body { margin: 10px; } .no-print { display: none; } }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <h1>Academic Timetable</h1>
+          <div>B.Ed + FYUP • Fall 2025</div>
+          <div>Generated on ${new Date().toLocaleDateString()}</div>
+        </div>
+        
+        <div class="summary">
+          <strong>Summary:</strong> 
+          ${summary?.totalSlots || 0} Total Classes | 
+          ${summary?.conflictCount || 0} Conflicts | 
+          ${summary?.optimizationScore || 0}% Optimization Score
+        </div>
+        
+        <table class="timetable">
+          <tr>
+            <th>Time</th>
+            ${days.map(day => `<th>${day}</th>`).join('')}
+          </tr>
+          ${timeSlots.map(time => `
+            <tr>
+              <td class="time-slot">${time}</td>
+              ${days.map(day => {
+                const daySchedule = schedule?.[day]?.[time] || []
+                return `
+                  <td>
+                    ${daySchedule.map(slot => `
+                      <div class="course">
+                        <strong>${slot.course.split(' - ')[0]}</strong><br>
+                        ${slot.course.split(' - ')[1] || ''}<br>
+                        <small>${slot.faculty}<br>${slot.room}</small>
+                      </div>
+                    `).join('')}
+                  </td>
+                `
+              }).join('')}
+            </tr>
+          `).join('')}
+        </table>
+        
+        <div style="text-align: center; font-size: 12px; color: #666;">
+          Generated by Timetable AI • Intelligent Timetable Generation System
+        </div>
+        
+        <div class="no-print" style="margin-top: 20px; text-align: center;">
+          <button onclick="window.print()" style="padding: 10px 20px; background: #2563eb; color: white; border: none; border-radius: 5px; cursor: pointer;">
+            Print / Save as PDF
+          </button>
+          <button onclick="window.close()" style="padding: 10px 20px; background: #6b7280; color: white; border: none; border-radius: 5px; cursor: pointer; margin-left: 10px;">
+            Close
+          </button>
+        </div>
+      </body>
+      </html>
+    `
+  }
+
+  const exportToExcel = async () => {
+    if (!timetableData) {
+      toast.error('No timetable data to export')
+      return
+    }
+
+    try {
+      toast.info('Generating Excel file... This may take a moment.')
+      
+      const response = await fetch('/api/export-excel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          timetableData,
+          metadata: {
+            semester: 'Fall 2025',
+            program: 'B.Ed + FYUP',
+            year: new Date().getFullYear()
+          }
+        })
+      })
+
+      if (response.ok) {
+        // Create blob from response
+        const blob = await response.blob()
+        
+        // Create download link
+        const url = window.URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `timetable-fall-2025-${new Date().toISOString().split('T')[0]}.xlsx`
+        document.body.appendChild(link)
+        link.click()
+        
+        // Cleanup
+        window.URL.revokeObjectURL(url)
+        document.body.removeChild(link)
+        
+        toast.success('Excel file exported successfully!')
+      } else {
+        const errorData = await response.json()
+        toast.error('Failed to export Excel: ' + (errorData.error || 'Unknown error'))
+      }
+    } catch (error) {
+      console.error('Excel export error:', error)
+      toast.error('Failed to export Excel: ' + error.message)
     }
   }
 
@@ -196,7 +359,7 @@ export default function App() {
             {uploaded ? (
               <div>
                 <p className="text-green-600 font-medium">✓ File uploaded successfully</p>
-                <Badge variant="success" className="mt-2">
+                <Badge variant="secondary" className="mt-2 bg-green-100 text-green-800">
                   {uploaded.length} records loaded
                 </Badge>
               </div>
@@ -284,18 +447,42 @@ export default function App() {
   return (
     <div className="min-h-screen bg-background">
       <Toaster />
+      
+      {/* Mobile Overlay */}
+      {sidebarOpen && (
+        <div 
+          className="fixed inset-0 bg-black bg-opacity-50 z-40 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
       {/* Sidebar */}
-      <div className="fixed left-0 top-0 h-full w-64 bg-slate-900 text-white p-4">
-        <div className="flex items-center gap-2 mb-8">
-          <Brain className="h-8 w-8 text-blue-400" />
-          <span className="text-xl font-bold">TIMETABLE AI</span>
+      <div className={`fixed left-0 top-0 h-full bg-slate-900 text-white p-4 z-50 transition-transform duration-300 ease-in-out ${
+        sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+      } w-64`}>
+        <div className="flex items-center justify-between mb-8">
+          <div className="flex items-center gap-2">
+            <Brain className="h-8 w-8 text-blue-400" />
+            <span className="text-xl font-bold">TIMETABLE AI</span>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden text-white hover:bg-slate-800"
+          >
+            <X className="h-4 w-4" />
+          </Button>
         </div>
         
         <nav className="space-y-2">
           <Button
             variant={currentPage === 'dashboard' ? 'secondary' : 'ghost'}
             className="w-full justify-start"
-            onClick={() => setCurrentPage('dashboard')}
+            onClick={() => {
+              setCurrentPage('dashboard')
+              setSidebarOpen(false)
+            }}
           >
             <Calendar className="h-4 w-4 mr-2" />
             Dashboard
@@ -303,7 +490,10 @@ export default function App() {
           <Button
             variant={currentPage === 'data-management' ? 'secondary' : 'ghost'}
             className="w-full justify-start"
-            onClick={() => setCurrentPage('data-management')}
+            onClick={() => {
+              setCurrentPage('data-management')
+              setSidebarOpen(false)
+            }}
           >
             <Users className="h-4 w-4 mr-2" />
             Data Management
@@ -311,7 +501,10 @@ export default function App() {
           <Button
             variant={currentPage === 'generate' ? 'secondary' : 'ghost'}
             className="w-full justify-start"
-            onClick={() => setCurrentPage('generate')}
+            onClick={() => {
+              setCurrentPage('generate')
+              setSidebarOpen(false)
+            }}
           >
             <Brain className="h-4 w-4 mr-2" />
             Timetable Generation
@@ -319,7 +512,10 @@ export default function App() {
           <Button
             variant={currentPage === 'view-timetable' ? 'secondary' : 'ghost'}
             className="w-full justify-start"
-            onClick={() => setCurrentPage('view-timetable')}
+            onClick={() => {
+              setCurrentPage('view-timetable')
+              setSidebarOpen(false)
+            }}
           >
             <Calendar className="h-4 w-4 mr-2" />
             View Timetables
@@ -327,7 +523,10 @@ export default function App() {
           <Button
             variant={currentPage === 'settings' ? 'secondary' : 'ghost'}
             className="w-full justify-start"
-            onClick={() => setCurrentPage('settings')}
+            onClick={() => {
+              setCurrentPage('settings')
+              setSidebarOpen(false)
+            }}
           >
             <Settings className="h-4 w-4 mr-2" />
             Settings
@@ -342,13 +541,35 @@ export default function App() {
       </div>
 
       {/* Main Content */}
-      <div className="ml-64 p-6">
+      <div className={`transition-all duration-300 ease-in-out ${
+        sidebarOpen ? 'lg:ml-64' : 'ml-0'
+      } p-6`}>
+        {/* Header with Sidebar Toggle */}
+        <div className="flex items-center justify-between mb-6">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            className="lg:hidden"
+          >
+            <Menu className="h-4 w-4" />
+          </Button>
+          <div className="hidden lg:block">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+            >
+              {sidebarOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </Button>
+          </div>
+        </div>
         {currentPage === 'dashboard' && (
           <div className="space-y-6">
             <div className="flex justify-between items-center">
               <div>
                 <h1 className="text-3xl font-bold">Welcome, Dr. Sharma!</h1>
-                <p className="text-muted-foreground">Wednesday Eey Dire torix</p>
+                <p className="text-muted-foreground">Wednesday, December 18, 2024</p>
               </div>
               <div className="flex items-center gap-4">
                 <Button>Generate Timetable for Fall 2025</Button>
@@ -404,12 +625,12 @@ export default function App() {
                 </CardHeader>
                 <CardContent className="space-y-2">
                   <div className="text-sm">
-                    <div className="font-medium">Eeri Adams</div>
-                    <div className="text-muted-foreground">Dismissed 8:19 40</div>
+                    <div className="font-medium">Faculty Meeting</div>
+                    <div className="text-muted-foreground">8:19 AM</div>
                   </div>
                   <div className="text-sm">
-                    <div className="font-medium">Tora Configured</div>
-                    <div className="text-muted-foreground">19:35 Au</div>
+                    <div className="font-medium">Room Configuration</div>
+                    <div className="text-muted-foreground">7:35 PM</div>
                   </div>
                 </CardContent>
               </Card>
@@ -551,7 +772,7 @@ export default function App() {
                     />
                   </div>
                   <div>
-                    <Label>Preferred Girls1 as lang: {constraints.preferredGirls}</Label>
+                    <Label>Preferred Language Teachers: {constraints.preferredGirls}</Label>
                     <Slider
                       value={[constraints.preferredGirls]}
                       onValueChange={([value]) => setConstraints(prev => ({ ...prev, preferredGirls: value }))}
@@ -570,7 +791,7 @@ export default function App() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <Label>Yes/Mixed Teaching Days</Label>
+                    <Label>Mixed Teaching Days</Label>
                     <Switch />
                   </div>
                   <div className="flex items-center justify-between">
@@ -627,10 +848,23 @@ export default function App() {
             <div className="flex justify-between items-center">
               <div>
                 <h1 className="text-3xl font-bold">View & Manage Timetables</h1>
+                {timetableData && (
+                  <p className="text-muted-foreground">
+                    Generated timetable with {timetableData.summary?.totalSlots || 0} slots, 
+                    {timetableData.summary?.conflictCount || 0} conflicts, 
+                    {timetableData.summary?.optimizationScore || 0}% optimization score
+                  </p>
+                )}
               </div>
               <div className="flex gap-2">
-                <Button variant="outline">Export to PDF</Button>
-                <Button variant="outline">Export to Excel</Button>
+                <Button variant="outline" onClick={exportToPDF} disabled={!timetableData}>
+                  <Download className="h-4 w-4 mr-2" />
+                  Export to PDF
+                </Button>
+                <Button variant="outline" onClick={exportToExcel} disabled={!timetableData}>
+                  <FileSpreadsheet className="h-4 w-4 mr-2" />
+                  Export to Excel
+                </Button>
                 <Button>Publish Timetable</Button>
               </div>
             </div>
@@ -653,7 +887,9 @@ export default function App() {
                 </SelectContent>
               </Select>
               <div className="ml-auto">
-                <Badge variant="success">✓ No conflicts detected</Badge>
+                <Badge variant="secondary" className="bg-green-100 text-green-800">
+                  ✓ {timetableData?.summary?.conflictCount === 0 ? 'No conflicts detected' : `${timetableData?.summary?.conflictCount} conflicts`}
+                </Badge>
               </div>
             </div>
 
@@ -670,35 +906,48 @@ export default function App() {
                   <div className="p-4 font-medium border-l">Sunday</div>
                 </div>
                 
-                {/* Sample timetable data */}
-                {[
-                  { time: '9:00 AM', slots: ['BENG101 - English Lit. (Prof. Rao, Room 301)', 'BENG101 - English Lit. (Dr. Sharma, Room 30)', '', '', '', '', ''] },
-                  { time: '10:00 AM', slots: ['', 'SEC201 Public Speaking (Prof. Kub 4)', '', '', '', '', ''] },
-                  { time: '11:00 AM', slots: ['FYUP Practaurs 1 Room 301', '', '', '', '', '', ''] },
-                  { time: '12:00 PM', slots: ['Skill Bill', '', '', '', '', '', ''] },
-                  { time: '1:00 PM', slots: ['SEC201 Public Speaking Prof Khn 2', '', '', '', '', '', ''] },
-                  { time: '2:00 PM', slots: ['', 'B.Ed Practicum - School Visit (Group A)', '', '', '', '', ''] },
-                  { time: '3:00 PM', slots: ['B.Ed Practicum - (Group A)', '', '', '', '', '', ''] }
-                ].map((row, i) => (
-                  <div key={i} className="grid grid-cols-8 border-b">
-                    <div className="p-4 bg-muted/30 font-medium">{row.time}</div>
-                    {row.slots.map((slot, j) => (
-                      <div key={j} className="p-2 border-l min-h-16">
-                        {slot && (
-                          <div className={`p-2 rounded text-xs font-medium ${
-                            slot.includes('BENG101') ? 'bg-blue-100 text-blue-800' :
-                            slot.includes('SEC201') ? 'bg-green-100 text-green-800' :
-                            slot.includes('FYUP') ? 'bg-purple-100 text-purple-800' :
-                            slot.includes('Skill') ? 'bg-orange-100 text-orange-800' :
-                            'bg-gray-100 text-gray-800'
-                          }`}>
-                            {slot}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                {/* Generated timetable data */}
+                {timetableData ? (
+                  (() => {
+                    const timeSlots = ['9:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '1:00 PM', '2:00 PM', '3:00 PM']
+                    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+                    
+                    return timeSlots.map((time, i) => {
+                      const slots = days.map(day => {
+                        const daySchedule = timetableData.schedule?.[day]?.[time] || []
+                        return daySchedule.map(slot => 
+                          `${slot.course} (${slot.faculty}, ${slot.room})`
+                        ).join(', ')
+                      })
+                      
+                      return (
+                        <div key={i} className="grid grid-cols-8 border-b">
+                          <div className="p-4 bg-muted/30 font-medium">{time}</div>
+                          {slots.map((slot, j) => (
+                            <div key={j} className="p-2 border-l min-h-16">
+                              {slot && (
+                                <div className={`p-2 rounded text-xs font-medium ${
+                                  slot.includes('English') ? 'bg-blue-100 text-blue-800' :
+                                  slot.includes('Mathematics') ? 'bg-green-100 text-green-800' :
+                                  slot.includes('Science') ? 'bg-purple-100 text-purple-800' :
+                                  slot.includes('History') ? 'bg-orange-100 text-orange-800' :
+                                  slot.includes('Computer') ? 'bg-pink-100 text-pink-800' :
+                                  'bg-gray-100 text-gray-800'
+                                }`}>
+                                  {slot}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )
+                    })
+                  })()
+                ) : (
+                  <div className="col-span-8 p-8 text-center text-muted-foreground">
+                    No timetable generated yet. Please generate a timetable first.
                   </div>
-                ))}
+                )}
               </CardContent>
             </Card>
 
@@ -706,23 +955,27 @@ export default function App() {
               <div className="flex gap-4">
                 <div className="flex items-center gap-2">
                   <div className="w-4 h-4 bg-blue-100 rounded"></div>
-                  <span className="text-sm">B.Ed Core</span>
+                  <span className="text-sm">English</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="w-4 h-4 bg-green-100 rounded"></div>
-                  <span className="text-sm">B.Ed Core</span>
+                  <span className="text-sm">Mathematics</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="w-4 h-4 bg-purple-100 rounded"></div>
-                  <span className="text-sm">Skill-Based</span>
+                  <span className="text-sm">Science</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="w-4 h-4 bg-orange-100 rounded"></div>
-                  <span className="text-sm">Legend</span>
+                  <span className="text-sm">History</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="w-4 h-4 bg-pink-100 rounded"></div>
+                  <span className="text-sm">Computer Science</span>
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-sm">Page 1 of 5</span>
+                <span className="text-sm">Page 1 of 1</span>
                 <Button variant="outline" size="sm">Previous</Button>
                 <Button variant="outline" size="sm">Next</Button>
               </div>
@@ -763,9 +1016,9 @@ export default function App() {
                         {[
                           { code: 'BENG101', name: 'English Literature I', credits: 4, type: 'Major', theory: 1, practical: '-' },
                           { code: 'CSL305', name: 'Machine Learning', credits: 5, type: 'Humanities', theory: 1, practical: '-' },
-                          { code: 'CSL305', name: '', credits: 5, type: 'Computer Science', theory: 2, practical: '-' },
-                          { code: '', name: '', credits: '', type: 'Skill', theory: 2, practical: '-' },
-                          { code: 'CSL305', name: '', credits: 5, type: 'Computer Science', theory: 3, practical: '-' }
+                          { code: 'MATH201', name: 'Advanced Mathematics', credits: 3, type: 'Core', theory: 2, practical: '-' },
+                          { code: 'SKILL101', name: 'Communication Skills', credits: 2, type: 'Skill', theory: 2, practical: '-' },
+                          { code: 'CSL306', name: 'Data Structures', credits: 4, type: 'Computer Science', theory: 3, practical: 1 }
                         ].map((course, i) => (
                           <div key={i} className="grid grid-cols-8 gap-4 p-4 border rounded">
                             <div className="font-medium">{course.code}</div>

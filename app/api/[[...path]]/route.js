@@ -261,13 +261,13 @@ class TimetableOptimizer {
   }
 }
 
-// Parse Excel file
+// Parse Excel file (keep single implementation)
 async function parseExcelFile(buffer, type) {
   const workbook = XLSX.read(buffer, { type: 'buffer' })
   const sheetName = workbook.SheetNames[0]
   const data = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName])
   
-  return data.map((row, index) => ({
+  return data.map((row) => ({
     id: uuidv4(),
     ...row,
     uploadedAt: new Date(),
@@ -493,16 +493,4 @@ export async function POST(request, context) {
   }
 }
 
-// Parse Excel file
-async function parseExcelFile(buffer, type) {
-  const workbook = XLSX.read(buffer, { type: 'buffer' })
-  const sheetName = workbook.SheetNames[0]
-  const data = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName])
-  
-  return data.map((row, index) => ({
-    id: uuidv4(),
-    ...row,
-    uploadedAt: new Date(),
-    type
-  }))
-}
+// (duplicate removed)
