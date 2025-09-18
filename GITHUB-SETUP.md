@@ -60,8 +60,8 @@ git commit -m "feat: complete timetable AI system with PDF/Excel export
 
 ### Step 4: Connect and Push
 ```bash
-# Add remote origin (replace with your GitHub username)
-git remote add origin https://github.com/YOUR_USERNAME/timetable-ai.git
+# Add remote origin
+git remote add origin https://github.com/Shreyas-s47/timetable-ai.git
 
 # Push to GitHub
 git push -u origin main
