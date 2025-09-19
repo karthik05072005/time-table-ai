@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
-import { Upload, Brain, Calendar, Settings, Users, BookOpen, Building2, FileSpreadsheet, Menu, X, Download } from 'lucide-react'
+import { Upload, Brain, Calendar, Settings, Users, BookOpen, Building2, FileSpreadsheet, Menu, X, Download, Pencil, Trash2, Plus, LogOut } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useDropzone } from 'react-dropzone'
 import { toast, Toaster } from 'sonner'
@@ -41,6 +41,26 @@ export default function App() {
     maxConsecutiveFaculty: 3
   })
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [metrics, setMetrics] = useState({ students: null, faculty: null, rooms: null })
+  const [dataByType, setDataByType] = useState({ students: [], faculty: [], rooms: [] })
+  const [dataLoading, setDataLoading] = useState(false)
+  const [settings, setSettings] = useState(null)
+
+  const fetchMetrics = async () => {
+    try {
+      const res = await fetch('/api/metrics')
+      const data = await res.json()
+      if (res.ok) {
+        setMetrics({
+          students: data.students,
+          faculty: data.faculty,
+          rooms: data.rooms
+        })
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
 
   // Check authentication status
   useEffect(() => {
@@ -50,6 +70,63 @@ export default function App() {
       setCurrentPage('dashboard')
     }
   }, [])
+
+  useEffect(() => {
+    if (isAuthenticated && currentPage === 'dashboard') {
+      fetchMetrics()
+    }
+  }, [isAuthenticated, currentPage])
+
+  useEffect(() => {
+    const loadSettings = async () => {
+      try {
+        const res = await fetch('/api/settings')
+        const json = await res.json()
+        if (res.ok) setSettings(json)
+      } catch (_) {
+        // Set default settings if API fails
+        setSettings({
+          profile: { name: 'Administrator', email: 'admin@example.com', phone: '', avatarUrl: '' },
+          notifications: { email: true, inApp: true, frequency: 'daily' },
+          security: { twoFactorEnabled: false }
+        })
+      }
+    }
+    // Load settings when authenticated, regardless of current page
+    if (isAuthenticated) {
+      loadSettings()
+    }
+  }, [isAuthenticated])
+
+  // Data Management fetching
+  const fetchTypeData = async (type) => {
+    try {
+      const res = await fetch(`/api/data?type=${type}`)
+      const json = await res.json()
+      if (res.ok && Array.isArray(json) && json.length > 0) {
+        setDataByType(prev => ({ ...prev, [type]: json }))
+      } else if (uploadedFiles[type]) {
+        // Fallback to recently uploaded, unsaved data (demo mode)
+        setDataByType(prev => ({ ...prev, [type]: uploadedFiles[type] }))
+      }
+    } catch (_) {}
+  }
+
+  const fetchAllData = async () => {
+    setDataLoading(true)
+    await Promise.all([
+      fetchTypeData('students'),
+      fetchTypeData('faculty'),
+      fetchTypeData('rooms')
+    ])
+    setDataLoading(false)
+  }
+
+  useEffect(() => {
+    if (isAuthenticated && currentPage === 'data-management') {
+      fetchAllData()
+    }
+  }, [isAuthenticated, currentPage])
 
   const handleLogin = async (e) => {
     e.preventDefault()
@@ -81,9 +158,18 @@ export default function App() {
   }
 
   const handleLogout = () => {
+    // Clear all local storage data
     localStorage.removeItem('adminToken')
+    
+    // Reset all state
     setIsAuthenticated(false)
     setCurrentPage('login')
+    setSettings(null)
+    setUploadedFiles({ students: null, faculty: null, rooms: null })
+    setTimetableData(null)
+    setMetrics({ students: 0, faculty: 0, rooms: 0 })
+    
+    toast.success('Logged out successfully!')
   }
 
   const handleFileUpload = async (files, type) => {
@@ -104,6 +190,14 @@ export default function App() {
       if (response.ok) {
         setUploadedFiles(prev => ({ ...prev, [type]: result.data }))
         toast.success(`${type} data uploaded successfully!`)
+        // Refresh metrics after a successful upload
+        fetchMetrics()
+        // Also refresh data lists if on data management
+        if (currentPage === 'data-management') {
+          // Seed UI immediately with uploaded data without waiting for DB
+          setDataByType(prev => ({ ...prev, [type]: result.data }))
+          fetchTypeData(type)
+        }
       } else {
         toast.error(result.error || 'Upload failed')
       }
@@ -437,7 +531,7 @@ export default function App() {
             </form>
           </CardContent>
           <div className="text-center pb-4">
-            <p className="text-xs text-muted-foreground">© 2024 Smart Solutions</p>
+            <p className="text-xs text-muted-foreground">© 2025 Smart Solutions</p>
           </div>
         </Card>
       </div>
@@ -533,8 +627,14 @@ export default function App() {
           </Button>
         </nav>
 
-        <div className="absolute bottom-4 w-48">
-          <Button variant="outline" onClick={handleLogout} className="w-full">
+        <div className="mt-8 border-t border-slate-700 pt-4">
+          <div className="mb-2 text-xs text-slate-400 uppercase font-semibold tracking-wide">Account</div>
+          <Button 
+            variant="destructive" 
+            onClick={handleLogout} 
+            className="w-full bg-red-600 hover:bg-red-700 text-white font-medium shadow-lg"
+          >
+            <LogOut className="h-4 w-4 mr-2" />
             Logout
           </Button>
         </div>
@@ -563,16 +663,29 @@ export default function App() {
               {sidebarOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </Button>
           </div>
+          
+          {/* Mobile Logout Button */}
+          <div className="lg:hidden">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleLogout}
+              className="text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300"
+            >
+              <LogOut className="h-4 w-4 mr-1" />
+              Logout
+            </Button>
+          </div>
         </div>
         {currentPage === 'dashboard' && (
           <div className="space-y-6">
             <div className="flex justify-between items-center">
               <div>
-                <h1 className="text-3xl font-bold">Welcome, Dr. Sharma!</h1>
-                <p className="text-muted-foreground">Wednesday, December 18, 2024</p>
+                <h1 className="text-3xl font-bold">Welcome, {settings?.profile?.name || 'Administrator'}!</h1>
+                <p className="text-muted-foreground">{new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
               </div>
               <div className="flex items-center gap-4">
-                <Button>Generate Timetable for Fall 2025</Button>
+                <Button onClick={() => setCurrentPage('generate')}>Generate Timetable</Button>
               </div>
             </div>
 
@@ -586,7 +699,7 @@ export default function App() {
                     className="w-full mb-2"
                     onClick={() => setCurrentPage('generate')}
                   >
-                    Generate Timetable for Fall 2025
+                    Generate Timetable
                   </Button>
                 </CardContent>
               </Card>
@@ -597,43 +710,21 @@ export default function App() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="text-center">
-                    <div className="text-2xl font-bold">145/150</div>
-                    <p className="text-sm text-muted-foreground">Faculty Configured</p>
+                    <div className="text-2xl font-bold">{metrics.students ?? (uploadedFiles.students?.length || 0)}</div>
+                    <p className="text-sm text-muted-foreground">Students Uploaded</p>
                   </div>
                   <div className="text-center">
-                    <div className="text-2xl font-bold">60/60</div>
-                    <p className="text-sm text-muted-foreground">Rooms Configured</p>
+                    <div className="text-2xl font-bold">{metrics.faculty ?? (uploadedFiles.faculty?.length || 0)}</div>
+                    <p className="text-sm text-muted-foreground">Faculty Uploaded</p>
+                  </div>
+                  <div className="text-center">
+                    <div className="text-2xl font-bold">{metrics.rooms ?? (uploadedFiles.rooms?.length || 0)}</div>
+                    <p className="text-sm text-muted-foreground">Rooms Uploaded</p>
                   </div>
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader>
-                  <CardTitle>Notifications</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="flex items-center gap-2 text-orange-600">
-                    <div className="w-2 h-2 bg-orange-600 rounded-full"></div>
-                    <span className="text-sm">Input required for new B.Ed curriculum</span>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>Recent Activity</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="text-sm">
-                    <div className="font-medium">Faculty Meeting</div>
-                    <div className="text-muted-foreground">8:19 AM</div>
-                  </div>
-                  <div className="text-sm">
-                    <div className="font-medium">Room Configuration</div>
-                    <div className="text-muted-foreground">7:35 PM</div>
-                  </div>
-                </CardContent>
-              </Card>
+              {/* Removed Notifications and Recent Activity per request */}
             </div>
 
             {/* Data Management Upload Section */}
@@ -785,35 +876,7 @@ export default function App() {
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader>
-                  <CardTitle>Advanced Preferences</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label>Mixed Teaching Days</Label>
-                    <Switch />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <Label>Minimize empty periods for students</Label>
-                    <Switch 
-                      checked={constraints.minimizeEmptyPeriods}
-                      onCheckedChange={(checked) => setConstraints(prev => ({ ...prev, minimizeEmptyPeriods: checked }))}
-                    />
-                  </div>
-                  <div>
-                    <Label>Max consecutive faculty: {constraints.maxConsecutiveFaculty}</Label>
-                    <Slider
-                      value={[constraints.maxConsecutiveFaculty]}
-                      onValueChange={([value]) => setConstraints(prev => ({ ...prev, maxConsecutiveFaculty: value }))}
-                      max={6}
-                      min={1}
-                      step={1}
-                      className="mt-2"
-                    />
-                  </div>
-                </CardContent>
-              </Card>
+              {/* Advanced Preferences removed per request */}
             </div>
 
             {generating && (
@@ -915,9 +978,17 @@ export default function App() {
                     return timeSlots.map((time, i) => {
                       const slots = days.map(day => {
                         const daySchedule = timetableData.schedule?.[day]?.[time] || []
-                        return daySchedule.map(slot => 
-                          `${slot.course} (${slot.faculty}, ${slot.room})`
-                        ).join(', ')
+                        return daySchedule.map(slot => {
+                          const title = slot.courseName || ''
+                          const code = slot.courseCode || ''
+                          const fac = slot.faculty || ''
+                          const room = slot.room || ''
+                          const parts = []
+                          if (title) parts.push(title)
+                          if (fac) parts.push(fac)
+                          if (room) parts.push(room)
+                          return parts.join(' • ')
+                        }).join(', ')
                       })
                       
                       return (
@@ -951,35 +1022,7 @@ export default function App() {
               </CardContent>
             </Card>
 
-            <div className="flex justify-between items-center">
-              <div className="flex gap-4">
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 bg-blue-100 rounded"></div>
-                  <span className="text-sm">English</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 bg-green-100 rounded"></div>
-                  <span className="text-sm">Mathematics</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 bg-purple-100 rounded"></div>
-                  <span className="text-sm">Science</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 bg-orange-100 rounded"></div>
-                  <span className="text-sm">History</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 bg-pink-100 rounded"></div>
-                  <span className="text-sm">Computer Science</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm">Page 1 of 1</span>
-                <Button variant="outline" size="sm">Previous</Button>
-                <Button variant="outline" size="sm">Next</Button>
-              </div>
-            </div>
+            {/* Legend and extra controls removed per request */}
           </div>
         )}
 
@@ -1003,45 +1046,470 @@ export default function App() {
                   <CardHeader>
                     <div className="flex justify-between items-center">
                       <CardTitle>Manage Courses</CardTitle>
-                      <Button>
+                      <Button disabled>
                         <BookOpen className="h-4 w-4 mr-2" />
                         Add New Course
                       </Button>
                     </div>
+                    <CardDescription>Course management and configuration</CardDescription>
                   </CardHeader>
                   <CardContent>
                     <div className="space-y-4">
-                      <Input placeholder="Search courses..." />
-                      <div className="space-y-2">
-                        {[
-                          { code: 'BENG101', name: 'English Literature I', credits: 4, type: 'Major', theory: 1, practical: '-' },
-                          { code: 'CSL305', name: 'Machine Learning', credits: 5, type: 'Humanities', theory: 1, practical: '-' },
-                          { code: 'MATH201', name: 'Advanced Mathematics', credits: 3, type: 'Core', theory: 2, practical: '-' },
-                          { code: 'SKILL101', name: 'Communication Skills', credits: 2, type: 'Skill', theory: 2, practical: '-' },
-                          { code: 'CSL306', name: 'Data Structures', credits: 4, type: 'Computer Science', theory: 3, practical: 1 }
-                        ].map((course, i) => (
-                          <div key={i} className="grid grid-cols-8 gap-4 p-4 border rounded">
-                            <div className="font-medium">{course.code}</div>
-                            <div>{course.name}</div>
-                            <div>{course.credits}</div>
-                            <div>{course.type}</div>
-                            <div>{course.theory}</div>
-                            <div>{course.practical}</div>
-                            <div className="flex gap-2">
-                              <Button size="sm" variant="outline">Edit</Button>
-                              <Button size="sm" variant="outline">Delete</Button>
-                            </div>
-                          </div>
-                        ))}
+                      <Input placeholder="Search courses..." disabled />
+                      <div className="text-center py-8">
+                        <BookOpen className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+                        <p className="text-lg font-medium mb-2">Courses are static in this demo</p>
+                        <p className="text-sm text-muted-foreground">
+                          You can edit Students, Faculty, and Rooms data in their respective tabs.
+                        </p>
                       </div>
                     </div>
                   </CardContent>
                 </Card>
               </TabsContent>
+
+              <TabsContent value="faculty">
+                <EditableDraggableList
+                  title="Faculty"
+                  type="faculty"
+                  records={dataByType.faculty}
+                  loading={dataLoading}
+                  onReload={() => fetchTypeData('faculty')}
+                />
+              </TabsContent>
+
+              <TabsContent value="students">
+                <EditableDraggableList
+                  title="Students"
+                  type="students"
+                  records={dataByType.students}
+                  loading={dataLoading}
+                  onReload={() => fetchTypeData('students')}
+                />
+              </TabsContent>
+
+              <TabsContent value="rooms">
+                <EditableDraggableList
+                  title="Rooms"
+                  type="rooms"
+                  records={dataByType.rooms}
+                  loading={dataLoading}
+                  onReload={() => fetchTypeData('rooms')}
+                />
+              </TabsContent>
             </Tabs>
           </div>
         )}
+
+        {currentPage === 'settings' && (
+          <div className="space-y-6 max-w-3xl">
+            <div>
+              <h1 className="text-3xl font-bold">Settings</h1>
+              <p className="text-muted-foreground">Manage your profile, security, and notifications</p>
+            </div>
+
+            <SettingsPanel settings={settings} onSettingsUpdate={setSettings} />
+          </div>
+        )}
       </div>
+    </div>
+  )
+}
+
+function SettingsPanel({ settings, onSettingsUpdate }) {
+  const [profile, setProfile] = useState({ name: '', email: '', phone: '', avatarUrl: '' })
+  const [passwords, setPasswords] = useState({ current: '', next: '', confirm: '' })
+  const [twoFA, setTwoFA] = useState(false)
+  const [notifications, setNotifications] = useState({ email: true, inApp: true, frequency: 'daily' })
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState({ profile: false, security: false, notifications: false, password: false })
+
+  useEffect(() => {
+    if (settings) {
+      setProfile(settings.profile || { name: '', email: '', phone: '', avatarUrl: '' })
+      setTwoFA(!!settings.security?.twoFactorEnabled)
+      setNotifications(settings.notifications || { email: true, inApp: true, frequency: 'daily' })
+      setLoading(false)
+    }
+  }, [settings])
+
+  const saveProfile = async () => {
+    setSaving(prev => ({ ...prev, profile: true }))
+    try {
+      const response = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile })
+      })
+      if (response.ok) {
+        toast.success('Profile updated')
+        // Update parent settings state
+        onSettingsUpdate(prev => ({ ...prev, profile }))
+      } else {
+        toast.error('Failed to update profile')
+      }
+    } catch (error) {
+      console.error('Profile update error:', error)
+      toast.error('Failed to update profile')
+    } finally {
+      setSaving(prev => ({ ...prev, profile: false }))
+    }
+  }
+
+  const saveSecurity = async () => {
+    setSaving(prev => ({ ...prev, security: true }))
+    try {
+      const response = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ security: { twoFactorEnabled: twoFA } })
+      })
+      if (response.ok) {
+        toast.success('Security updated')
+        // Update parent settings state
+        onSettingsUpdate(prev => ({ ...prev, security: { ...prev.security, twoFactorEnabled: twoFA } }))
+      } else {
+        toast.error('Failed to update security')
+      }
+    } catch (error) {
+      console.error('Security update error:', error)
+      toast.error('Failed to update security')
+    } finally {
+      setSaving(prev => ({ ...prev, security: false }))
+    }
+  }
+
+  const saveNotifications = async () => {
+    setSaving(prev => ({ ...prev, notifications: true }))
+    try {
+      const response = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notifications })
+      })
+      if (response.ok) {
+        toast.success('Notifications updated')
+        // Update parent settings state
+        onSettingsUpdate(prev => ({ ...prev, notifications }))
+      } else {
+        toast.error('Failed to update notifications')
+      }
+    } catch (error) {
+      console.error('Notifications update error:', error)
+      toast.error('Failed to update notifications')
+    } finally {
+      setSaving(prev => ({ ...prev, notifications: false }))
+    }
+  }
+
+  const changePassword = async () => {
+    if (!passwords.current) {
+      toast.error('Current password is required')
+      return
+    }
+    if (!passwords.next) {
+      toast.error('New password is required')
+      return
+    }
+    if (passwords.next.length < 6) {
+      toast.error('New password must be at least 6 characters')
+      return
+    }
+    if (passwords.next !== passwords.confirm) {
+      toast.error('Passwords do not match')
+      return
+    }
+    
+    setSaving(prev => ({ ...prev, password: true }))
+    try {
+      // In a real app, you'd validate current password and update it
+      // For demo purposes, we'll just simulate the API call
+      const response = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          security: { 
+            ...settings?.security, 
+            passwordChanged: true,
+            lastPasswordChange: new Date().toISOString()
+          } 
+        })
+      })
+      
+      if (response.ok) {
+        toast.success('Password changed successfully')
+        setPasswords({ current: '', next: '', confirm: '' })
+        // Update parent settings state
+        onSettingsUpdate(prev => ({ 
+          ...prev, 
+          security: { 
+            ...prev.security, 
+            passwordChanged: true,
+            lastPasswordChange: new Date().toISOString()
+          } 
+        }))
+      } else {
+        toast.error('Failed to change password')
+      }
+    } catch (error) {
+      console.error('Password change error:', error)
+      toast.error('Failed to change password')
+    } finally {
+      setSaving(prev => ({ ...prev, password: false }))
+    }
+  }
+
+  if (loading) return <div className="text-sm text-muted-foreground">Loading settings...</div>
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Profile</CardTitle>
+          <CardDescription>Update your basic information</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <Label>Name</Label>
+              <Input value={profile.name || ''} onChange={(e) => setProfile(p => ({ ...p, name: e.target.value }))} />
+            </div>
+            <div>
+              <Label>Email</Label>
+              <Input type="email" value={profile.email || ''} onChange={(e) => setProfile(p => ({ ...p, email: e.target.value }))} />
+            </div>
+            <div>
+              <Label>Phone</Label>
+              <Input value={profile.phone || ''} onChange={(e) => setProfile(p => ({ ...p, phone: e.target.value }))} />
+            </div>
+            <div>
+              <Label>Avatar URL</Label>
+              <Input value={profile.avatarUrl || ''} onChange={(e) => setProfile(p => ({ ...p, avatarUrl: e.target.value }))} />
+            </div>
+          </div>
+          <Button onClick={saveProfile} disabled={saving.profile}>
+            {saving.profile ? 'Saving...' : 'Save Profile'}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Security</CardTitle>
+          <CardDescription>Two-factor authentication and password</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between">
+            <Label>Enable 2FA</Label>
+            <Switch checked={twoFA} onCheckedChange={setTwoFA} />
+          </div>
+          <Button onClick={saveSecurity} variant="outline" disabled={saving.security}>
+            {saving.security ? 'Saving...' : 'Save Security'}
+          </Button>
+          <Separator />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <Label>Current Password</Label>
+              <Input type="password" value={passwords.current} onChange={(e) => setPasswords(ps => ({ ...ps, current: e.target.value }))} />
+            </div>
+            <div>
+              <Label>New Password</Label>
+              <Input type="password" value={passwords.next} onChange={(e) => setPasswords(ps => ({ ...ps, next: e.target.value }))} />
+            </div>
+            <div>
+              <Label>Confirm Password</Label>
+              <Input type="password" value={passwords.confirm} onChange={(e) => setPasswords(ps => ({ ...ps, confirm: e.target.value }))} />
+            </div>
+          </div>
+          <Button onClick={changePassword} disabled={saving.password}>
+            {saving.password ? 'Changing...' : 'Change Password'}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Notifications</CardTitle>
+          <CardDescription>Email and in-app notification preferences</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between">
+            <Label>Email Notifications</Label>
+            <Switch checked={notifications.email} onCheckedChange={(v) => setNotifications(n => ({ ...n, email: v }))} />
+          </div>
+          <div className="flex items-center justify-between">
+            <Label>In-app Notifications</Label>
+            <Switch checked={notifications.inApp} onCheckedChange={(v) => setNotifications(n => ({ ...n, inApp: v }))} />
+          </div>
+          <div>
+            <Label>Frequency</Label>
+            <Select value={notifications.frequency} onValueChange={(v) => setNotifications(n => ({ ...n, frequency: v }))}>
+              <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="immediate">Immediate</SelectItem>
+                <SelectItem value="hourly">Hourly</SelectItem>
+                <SelectItem value="daily">Daily</SelectItem>
+                <SelectItem value="weekly">Weekly</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button variant="outline" onClick={saveNotifications} disabled={saving.notifications}>
+            {saving.notifications ? 'Saving...' : 'Save Notifications'}
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+// Editable and draggable list for Data Management
+function EditableDraggableList({ title, type, records, loading, onReload }) {
+  const [localRows, setLocalRows] = useState(records || [])
+  const [dragIndex, setDragIndex] = useState(null)
+
+  useEffect(() => {
+    setLocalRows(records || [])
+  }, [records])
+
+  // Derive visible columns from first record
+  const reserved = new Set(['id', 'type', 'uploadedAt', 'order'])
+  const columns = localRows.length
+    ? Object.keys(localRows[0]).filter(k => !reserved.has(k))
+    : []
+
+  const handleChange = async (rowId, key, value) => {
+    setLocalRows(prev => prev.map(r => r.id === rowId ? { ...r, [key]: value } : r))
+    try {
+      await fetch('/api/data', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, id: rowId, updates: { [key]: value } })
+      })
+      toast.success('Saved')
+    } catch (_) {
+      toast.error('Save failed')
+    }
+  }
+
+  const handleDrop = async (toIndex) => {
+    if (dragIndex == null || toIndex == null || dragIndex === toIndex) return
+    const next = [...localRows]
+    const [moved] = next.splice(dragIndex, 1)
+    next.splice(toIndex, 0, moved)
+    setLocalRows(next)
+    setDragIndex(null)
+    try {
+      await fetch('/api/data', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, orderedIds: next.map(r => r.id) })
+      })
+      toast.success('Order updated')
+    } catch (_) {
+      toast.error('Reorder failed')
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <CardTitle>Manage {title}</CardTitle>
+                            <div className="flex gap-2">
+            <Button variant="outline" onClick={onReload} disabled={loading}>Refresh</Button>
+                            </div>
+                          </div>
+        <CardDescription>Drag rows to reorder. Click any field to edit.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {loading ? (
+          <div className="text-sm text-muted-foreground">Loading...</div>
+        ) : localRows.length === 0 ? (
+          <div className="text-sm text-muted-foreground">No records found. Upload a file to get started.</div>
+        ) : (
+          <div className="overflow-auto">
+            <div className="min-w-[700px]">
+              <div className="grid" style={{ gridTemplateColumns: `40px ${columns.map(() => '1fr').join(' ')} 120px` }}>
+                <div className="p-2 text-xs uppercase text-muted-foreground">#</div>
+                {columns.map(col => (
+                  <div key={col} className="p-2 text-xs uppercase text-muted-foreground">{col}</div>
+                ))}
+                <div className="p-2 text-xs uppercase text-muted-foreground">Actions</div>
+                      </div>
+              {localRows.map((row, idx) => (
+                <div
+                  key={row.id}
+                  className="grid border-b items-center"
+                  style={{ gridTemplateColumns: `40px ${columns.map(() => '1fr').join(' ')} 120px` }}
+                  draggable
+                  onDragStart={() => setDragIndex(idx)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => handleDrop(idx)}
+                >
+                  <div className="p-2 text-xs text-muted-foreground cursor-grab">{idx + 1}</div>
+                  {columns.map(col => (
+                    <EditableCell
+                      key={col}
+                      value={row[col] ?? ''}
+                      onChange={(val) => handleChange(row.id, col, val)}
+                    />
+                  ))}
+                  <div className="p-2">
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="outline" onClick={() => onReload()}>
+                        <Pencil className="h-4 w-4 mr-1" /> Save
+                      </Button>
+                      <Button size="sm" variant="destructive" onClick={async () => {
+                        try {
+                          await fetch(`/api/data?type=${type}&id=${row.id}`, { method: 'DELETE' })
+                          setLocalRows(prev => prev.filter(r => r.id !== row.id))
+                          toast.success('Deleted')
+                        } catch (_) {
+                          toast.error('Delete failed')
+                        }
+                      }}>
+                        <Trash2 className="h-4 w-4 mr-1" /> Delete
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+                  </CardContent>
+                </Card>
+  )
+}
+
+function EditableCell({ value, onChange }) {
+  const [editing, setEditing] = useState(false)
+  const [val, setVal] = useState(value ?? '')
+
+  useEffect(() => {
+    setVal(value ?? '')
+  }, [value])
+
+  const commit = () => {
+    setEditing(false)
+    if (val !== value) onChange(val)
+  }
+
+  return (
+    <div className="p-2">
+      {editing ? (
+        <input
+          className="w-full rounded border px-2 py-1 text-sm"
+          value={val}
+          onChange={(e) => setVal(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => { if (e.key === 'Enter') commit() }}
+          autoFocus
+        />
+      ) : (
+        <div className="text-sm cursor-text" onClick={() => setEditing(true)}>
+          {String(value ?? '')}
+          </div>
+        )}
     </div>
   )
 }

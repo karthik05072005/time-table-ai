@@ -75,6 +75,104 @@ class TimetableOptimizer {
     }
   }
 
+  // Helper method to try scheduling a course at a specific slot
+  tryScheduleCourseAtSlot(course, day, time, slotKey, usedSlots, timetable, facultyWorkload, courseIndex = 0, sessionNumber = 1) {
+    // Find faculty who can teach this subject
+    let availableFaculty = []
+    if (course.type === 'elective') {
+      availableFaculty = course.faculty.filter(f => {
+        const facultyId = f.id || f['Faculty ID'] || f.Faculty_ID
+        const facultyInfo = facultyWorkload[facultyId]
+        return facultyInfo && facultyInfo.currentHours < facultyInfo.maxHours
+      })
+    } else {
+      availableFaculty = this.faculty.filter(f => {
+        const facultyId = f.id || f['Faculty ID'] || f.Faculty_ID
+        const facultyInfo = facultyWorkload[facultyId]
+        return facultyInfo && facultyInfo.currentHours < facultyInfo.maxHours
+      })
+    }
+
+    if (availableFaculty.length === 0) {
+      return false
+    }
+
+    // Find appropriate room
+    const isTechnicalSubject = ['AI', 'ML', 'Data Science', 'Cyber Sec', 'IoT', 'Big Data', 'Networks', 'Databases', 'Cloud Computing', 'Computer Science'].some(tech => 
+      course.name.toLowerCase().includes(tech.toLowerCase())
+    )
+    
+    const suitableRooms = this.rooms.filter(room => {
+      const roomType = (room.Type || room.type || '').toLowerCase()
+      const roomName = (room.Name || room.name || '').toLowerCase()
+      return isTechnicalSubject ? 
+        (roomType.includes('lab') || roomName.includes('lab')) :
+        (roomType.includes('classroom') || roomType.includes('lecture') || roomName.includes('lecture') || roomType.includes('class'))
+    })
+
+    const selectedRoom = suitableRooms.length > 0 ? 
+      suitableRooms[Math.floor(Math.random() * suitableRooms.length)] :
+      this.rooms[Math.floor(Math.random() * this.rooms.length)]
+
+    // Find faculty who can teach this subject and is available
+    const availableFacultyForSlot = availableFaculty.filter(f => {
+      const facultyId = f.id || f['Faculty ID'] || f.Faculty_ID
+      const facultyInfo = facultyWorkload[facultyId]
+      
+      // Check if faculty is already scheduled at this time
+      const facultyAlreadyScheduled = timetable.some(slot => 
+        slot.facultyId === facultyId &&
+        slot.day === day &&
+        slot.timeSlot === time
+      )
+      
+      return !facultyAlreadyScheduled && facultyInfo && facultyInfo.currentHours < facultyInfo.maxHours
+    })
+
+    if (availableFacultyForSlot.length === 0) {
+      return false
+    }
+
+    // Check room availability at this time slot
+    const roomAlreadyBooked = timetable.some(slot => 
+      (slot.roomId === (selectedRoom.id || selectedRoom['Room ID'] || selectedRoom.Room_ID)) &&
+      slot.day === day &&
+      slot.timeSlot === time
+    )
+
+    if (roomAlreadyBooked) {
+      return false
+    }
+
+    const selectedFaculty = availableFacultyForSlot[Math.floor(Math.random() * availableFacultyForSlot.length)]
+    const facultyId = selectedFaculty.id || selectedFaculty['Faculty ID'] || selectedFaculty.Faculty_ID
+
+    // Create course code with session indicator
+    const courseCode = course.name.replace(/\s+/g, '').substring(0, 6).toUpperCase() + (sessionNumber > 1 ? sessionNumber : '')
+
+    timetable.push({
+      id: uuidv4(),
+      courseCode: courseCode,
+      courseName: sessionNumber > 1 ? `${course.name} (Session ${sessionNumber})` : course.name,
+      facultyId: facultyId,
+      facultyName: selectedFaculty.Name || selectedFaculty.name || selectedFaculty.Faculty_Name,
+      roomId: selectedRoom.id || selectedRoom['Room ID'] || selectedRoom.Room_ID,
+      roomName: selectedRoom.Name || selectedRoom.name || selectedRoom.Room_Name,
+      day: day,
+      timeSlot: time,
+      students: course.students.map(s => s.id || s['Student ID'] || s.Student_ID),
+      studentCount: course.students.length,
+      studentNames: course.students.map(s => s.Name || s.name || s.Student_Name),
+      courseType: course.type
+    })
+
+    usedSlots.add(slotKey)
+    facultyWorkload[facultyId].currentHours++
+    console.log(`✅ Scheduled ${course.name}${sessionNumber > 1 ? ` (Session ${sessionNumber})` : ''} on ${day} at ${time} with ${selectedFaculty.Name || selectedFaculty.name} (${facultyWorkload[facultyId].currentHours}/${facultyWorkload[facultyId].maxHours} hours)`)
+    
+    return true
+  }
+
   // Genetic Algorithm Implementation
   generateRandomTimetable() {
     const timeSlots = ['9:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '1:00 PM', '2:00 PM', '3:00 PM']
@@ -122,7 +220,7 @@ class TimetableOptimizer {
       // Create a comprehensive schedule with proper time management
       const allCourses = []
       
-      // Add elective courses
+      // Add elective courses - Schedule each elective multiple times per week
       Object.entries(electiveGroups).forEach(([elective, students]) => {
         // Find faculty who can teach this elective
         const availableFaculty = this.faculty.filter(f => {
@@ -135,31 +233,36 @@ class TimetableOptimizer {
         })
 
         if (availableFaculty.length > 0) {
+          // Add the base elective course
           allCourses.push({
             type: 'elective',
             name: elective,
             students: students,
-            faculty: availableFaculty
+            faculty: availableFaculty,
+            priority: 0 // High priority
           })
         }
       })
 
-      // Add core courses
-      const coreCourses = ['Mathematics', 'English', 'Communication Skills']
+      // Add core courses - Schedule these multiple times throughout the week
+      const coreCourses = ['Mathematics', 'English', 'Science', 'Social Studies', 'Physical Education']
       coreCourses.forEach(course => {
         allCourses.push({
           type: 'core',
           name: course,
-          students: this.students.slice(0, Math.min(5, this.students.length)), // All students for core courses
-          faculty: this.faculty
+          students: this.students.slice(0, Math.min(25, this.students.length)), // Larger class size for core courses
+          faculty: this.faculty,
+          priority: 1
         })
       })
 
-      // Add all subjects mentioned in your data
+      // Add all subjects mentioned in your data and supplementary courses
       const additionalSubjects = [
-        'Artificial Intelligence', 'Machine Learning', 'Data Science', 'Big Data',
-        'Cyber Security', 'Networks', 'IoT', 'Embedded Systems', 
-        'Databases', 'Cloud Computing', 'Project Work', 'Research Methodology'
+        'Computer Science', 'Information Technology', 'Data Science', 'Artificial Intelligence',
+        'Psychology', 'Philosophy', 'History', 'Geography', 'Economics', 'Political Science',
+        'Chemistry', 'Physics', 'Biology', 'Environmental Science', 'Statistics',
+        'Literature', 'Creative Writing', 'Art', 'Music', 'Drama',
+        'Health Education', 'Yoga', 'Sports', 'Library Science', 'Research Methods'
       ]
 
       additionalSubjects.forEach(subject => {
@@ -170,15 +273,21 @@ class TimetableOptimizer {
           return subjects.some(facultySubject => 
             facultySubject.toLowerCase().includes(subject.toLowerCase()) || 
             subject.toLowerCase().includes(facultySubject.toLowerCase())
-          )
+          ) || subjects.includes('General') || subjects.includes('All')
         })
+
+        // If no specific faculty found, assign general faculty
+        if (availableFaculty.length === 0 && this.faculty.length > 0) {
+          availableFaculty.push(this.faculty[Math.floor(Math.random() * this.faculty.length)])
+        }
 
         if (availableFaculty.length > 0) {
           allCourses.push({
             type: 'additional',
             name: subject,
-            students: this.students.slice(0, Math.min(3, this.students.length)),
-            faculty: availableFaculty
+            students: this.students.slice(0, Math.min(15, this.students.length)),
+            faculty: availableFaculty,
+            priority: 2
           })
         }
       })
@@ -187,6 +296,11 @@ class TimetableOptimizer {
 
       // Sort courses by priority (electives first, then core, then additional)
       allCourses.sort((a, b) => {
+        // First sort by priority (0 = highest priority)
+        if (a.priority !== b.priority) {
+          return (a.priority || 0) - (b.priority || 0)
+        }
+        // Then sort by type as secondary criteria
         const priority = { 'elective': 1, 'core': 2, 'additional': 3 }
         return priority[a.type] - priority[b.type]
       })
@@ -206,106 +320,62 @@ class TimetableOptimizer {
       })
 
       // Schedule each course systematically across all days
+      // First pass: Schedule one session of each course across different days
       allCourses.forEach((course, courseIndex) => {
+        const preferredDay = days[courseIndex % days.length] // Distribute across days
         let scheduled = false
         
-        // Find faculty who can teach this subject
-        let availableFaculty = []
-        if (course.type === 'elective') {
-          availableFaculty = course.faculty.filter(f => {
-            const facultyId = f.id || f['Faculty ID'] || f.Faculty_ID
-            const facultyInfo = facultyWorkload[facultyId]
-            return facultyInfo && facultyInfo.currentHours < facultyInfo.maxHours
-          })
-        } else {
-          availableFaculty = this.faculty.filter(f => {
-            const facultyId = f.id || f['Faculty ID'] || f.Faculty_ID
-            const facultyInfo = facultyWorkload[facultyId]
-            return facultyInfo && facultyInfo.currentHours < facultyInfo.maxHours
-          })
-        }
-
-        if (availableFaculty.length === 0) {
-          console.log(`⚠️ No available faculty for ${course.name}`)
-          return
-        }
-
-        // Try to schedule this course across all days and times
-        for (let dayIndex = 0; dayIndex < days.length && !scheduled; dayIndex++) {
-          const day = days[dayIndex]
+        // Try preferred day first
+        for (let timeIndex = 0; timeIndex < timeSlots.length && !scheduled; timeIndex++) {
+          const time = timeSlots[timeIndex]
+          const slotKey = `${preferredDay}-${time}`
           
-          for (let timeIndex = 0; timeIndex < timeSlots.length && !scheduled; timeIndex++) {
-            const time = timeSlots[timeIndex]
-            const slotKey = `${day}-${time}`
+          if (!usedSlots.has(slotKey)) {
+            if (this.tryScheduleCourseAtSlot(course, preferredDay, time, slotKey, usedSlots, timetable, facultyWorkload, courseIndex)) {
+              scheduled = true
+            }
+          }
+        }
+        
+        // If preferred day doesn't work, try other days
+        if (!scheduled) {
+          for (let dayIndex = 0; dayIndex < days.length && !scheduled; dayIndex++) {
+            const day = days[dayIndex]
+            if (day === preferredDay) continue // Already tried
             
-            // Check if this time slot is available
-            if (!usedSlots.has(slotKey)) {
-              // Find appropriate room
-              const isTechnicalSubject = ['AI', 'ML', 'Data Science', 'Cyber Sec', 'IoT', 'Big Data', 'Networks', 'Databases', 'Cloud Computing'].some(tech => 
-                course.name.toLowerCase().includes(tech.toLowerCase())
-              )
+            for (let timeIndex = 0; timeIndex < timeSlots.length && !scheduled; timeIndex++) {
+              const time = timeSlots[timeIndex]
+              const slotKey = `${day}-${time}`
               
-              const suitableRooms = this.rooms.filter(room => {
-                const roomType = (room.Type || room.type || '').toLowerCase()
-                const roomName = (room.Name || room.name || '').toLowerCase()
-                return isTechnicalSubject ? 
-                  (roomType.includes('lab') || roomName.includes('lab')) :
-                  (roomType.includes('classroom') || roomType.includes('lecture') || roomName.includes('lecture'))
-              })
-
-              const selectedRoom = suitableRooms.length > 0 ? 
-                suitableRooms[Math.floor(Math.random() * suitableRooms.length)] :
-                this.rooms[Math.floor(Math.random() * this.rooms.length)]
-
-              // Find faculty who can teach this subject and is available
-              const availableFacultyForSlot = availableFaculty.filter(f => {
-                const facultyId = f.id || f['Faculty ID'] || f.Faculty_ID
-                const facultyInfo = facultyWorkload[facultyId]
-                
-                // Check if faculty is already scheduled at this time
-                const facultyAlreadyScheduled = timetable.some(slot => 
-                  slot.facultyId === facultyId &&
-                  slot.day === day &&
-                  slot.timeSlot === time
-                )
-                
-                return !facultyAlreadyScheduled && facultyInfo.currentHours < facultyInfo.maxHours
-              })
-
-              if (availableFacultyForSlot.length > 0) {
-                const selectedFaculty = availableFacultyForSlot[Math.floor(Math.random() * availableFacultyForSlot.length)]
-                const facultyId = selectedFaculty.id || selectedFaculty['Faculty ID'] || selectedFaculty.Faculty_ID
-
-                // Create course code
-                const courseCode = course.name.replace(/\s+/g, '').substring(0, 6).toUpperCase() + '101'
-
-                timetable.push({
-                  id: uuidv4(),
-                  courseCode: courseCode,
-                  courseName: course.name,
-                  facultyId: facultyId,
-                  facultyName: selectedFaculty.Name || selectedFaculty.name || selectedFaculty.Faculty_Name,
-                  roomId: selectedRoom.id || selectedRoom['Room ID'] || selectedRoom.Room_ID,
-                  roomName: selectedRoom.Name || selectedRoom.name || selectedRoom.Room_Name,
-                  day: day,
-                  timeSlot: time,
-                  students: course.students.map(s => s.id || s['Student ID'] || s.Student_ID),
-                  studentCount: course.students.length,
-                  studentNames: course.students.map(s => s.Name || s.name || s.Student_Name),
-                  courseType: course.type
-                })
-
-                usedSlots.add(slotKey)
-                facultyWorkload[facultyId].currentHours++
-                scheduled = true
-                console.log(`✅ Scheduled ${course.name} on ${day} at ${time} with ${selectedFaculty.Name || selectedFaculty.name} (${facultyWorkload[facultyId].currentHours}/${facultyWorkload[facultyId].maxHours} hours)`)
+              if (!usedSlots.has(slotKey)) {
+                if (this.tryScheduleCourseAtSlot(course, day, time, slotKey, usedSlots, timetable, facultyWorkload, courseIndex)) {
+                  scheduled = true
+                }
               }
             }
           }
         }
-
-        if (!scheduled) {
-          console.log(`⚠️ Could not schedule ${course.name} - no available slots or faculty`)
+      })
+      
+      // Second pass: Add additional sessions for important courses
+      const importantCourses = allCourses.filter(c => c.type === 'elective' || c.type === 'core')
+      importantCourses.forEach((course, courseIndex) => {
+        let additionalSessions = course.type === 'elective' ? 2 : 1 // 2 more for electives, 1 more for core
+        let scheduledAdditional = 0
+        
+        for (let dayIndex = 0; dayIndex < days.length && scheduledAdditional < additionalSessions; dayIndex++) {
+          const day = days[dayIndex]
+          
+          for (let timeIndex = 0; timeIndex < timeSlots.length && scheduledAdditional < additionalSessions; timeIndex++) {
+            const time = timeSlots[timeIndex]
+            const slotKey = `${day}-${time}`
+            
+            if (!usedSlots.has(slotKey)) {
+              if (this.tryScheduleCourseAtSlot(course, day, time, slotKey, usedSlots, timetable, facultyWorkload, courseIndex, scheduledAdditional + 1)) {
+                scheduledAdditional++
+              }
+            }
+          }
         }
       })
 
@@ -315,60 +385,64 @@ class TimetableOptimizer {
         timeSlots.forEach(time => {
           const slotKey = `${day}-${time}`
           if (!usedSlots.has(slotKey)) {
-            remainingSlots.push({ day, time })
+            remainingSlots.push({ day, time, slotKey })
           }
         })
       })
 
       console.log(`📊 Remaining empty slots: ${remainingSlots.length}`)
 
-      // Fill remaining slots with additional courses
-      if (remainingSlots.length > 0) {
-        const additionalSubjects = ['Project Work', 'Research Methodology', 'Soft Skills', 'Workshop', 'Seminar']
-        let subjectIndex = 0
-        
-        remainingSlots.forEach((slot, index) => {
-          if (subjectIndex < additionalSubjects.length) {
-            const subject = additionalSubjects[subjectIndex]
-            const randomRoom = this.rooms[Math.floor(Math.random() * this.rooms.length)]
+      // Fill remaining slots with study periods, extra classes, or free time
+      remainingSlots.forEach((slot, index) => {
+        if (index < remainingSlots.length * 0.7) { // Fill 70% of remaining slots
+          const studyActivities = [
+            'Study Hall', 'Library Time', 'Tutorial Session', 'Lab Practice',
+            'Group Discussion', 'Project Work', 'Review Session', 'Extra Practice'
+          ]
+          
+          const activity = studyActivities[Math.floor(Math.random() * studyActivities.length)]
+          const availableFaculty = this.faculty.filter(f => {
+            const facultyId = f.id || f['Faculty ID'] || f.Faculty_ID
+            const facultyInfo = facultyWorkload[facultyId]
+            return facultyInfo && facultyInfo.currentHours < facultyInfo.maxHours
+          })
+          
+          if (availableFaculty.length > 0) {
+            const selectedFaculty = availableFaculty[Math.floor(Math.random() * availableFaculty.length)]
+            const facultyId = selectedFaculty.id || selectedFaculty['Faculty ID'] || selectedFaculty.Faculty_ID
+            const selectedRoom = this.rooms[Math.floor(Math.random() * this.rooms.length)]
             
-            // Find faculty with remaining hours
-            const availableFaculty = this.faculty.filter(f => {
-              const facultyId = f.id || f['Faculty ID'] || f.Faculty_ID
-              const facultyInfo = facultyWorkload[facultyId]
-              return facultyInfo && facultyInfo.currentHours < facultyInfo.maxHours
-            })
-
-            if (availableFaculty.length > 0) {
-              const selectedFaculty = availableFaculty[Math.floor(Math.random() * availableFaculty.length)]
-              const facultyId = selectedFaculty.id || selectedFaculty['Faculty ID'] || selectedFaculty.Faculty_ID
-              const randomStudents = this.students.slice(0, Math.min(3, this.students.length))
-
+            // Check if faculty is not already scheduled at this time
+            const facultyAlreadyScheduled = timetable.some(tSlot => 
+              tSlot.facultyId === facultyId &&
+              tSlot.day === slot.day &&
+              tSlot.timeSlot === slot.time
+            )
+            
+            if (!facultyAlreadyScheduled) {
               timetable.push({
                 id: uuidv4(),
-                courseCode: subject.replace(/\s+/g, '').substring(0, 6).toUpperCase() + '101',
-                courseName: subject,
+                courseCode: activity.replace(/\s+/g, '').substring(0, 6).toUpperCase(),
+                courseName: activity,
                 facultyId: facultyId,
                 facultyName: selectedFaculty.Name || selectedFaculty.name || selectedFaculty.Faculty_Name,
-                roomId: randomRoom.id || randomRoom['Room ID'] || randomRoom.Room_ID,
-                roomName: randomRoom.Name || randomRoom.name || randomRoom.Room_Name,
+                roomId: selectedRoom.id || selectedRoom['Room ID'] || selectedRoom.Room_ID,
+                roomName: selectedRoom.Name || selectedRoom.name || selectedRoom.Room_Name,
                 day: slot.day,
                 timeSlot: slot.time,
-                students: randomStudents.map(s => s.id || s['Student ID'] || s.Student_ID),
-                studentCount: randomStudents.length,
-                studentNames: randomStudents.map(s => s.Name || s.name || s.Student_Name),
-                courseType: 'additional'
+                students: this.students.slice(0, Math.min(10, this.students.length)).map(s => s.id || s['Student ID'] || s.Student_ID),
+                studentCount: Math.min(10, this.students.length),
+                studentNames: this.students.slice(0, Math.min(10, this.students.length)).map(s => s.Name || s.name || s.Student_Name),
+                courseType: 'study'
               })
-
-              usedSlots.add(`${slot.day}-${slot.time}`)
+              
+              usedSlots.add(slot.slotKey)
               facultyWorkload[facultyId].currentHours++
-              console.log(`✅ Filled empty slot: ${subject} on ${slot.day} at ${slot.time} with ${selectedFaculty.Name || selectedFaculty.name}`)
+              console.log(`📚 Added ${activity} on ${slot.day} at ${slot.time}`)
             }
-            
-            subjectIndex = (subjectIndex + 1) % additionalSubjects.length
           }
-        })
-      }
+        }
+      })
 
       console.log(`📊 Faculty workload summary:`)
       Object.entries(facultyWorkload).forEach(([facultyId, workload]) => {
@@ -502,7 +576,8 @@ class TimetableOptimizer {
         schedule[slot.day][slot.timeSlot] = []
       }
       schedule[slot.day][slot.timeSlot].push({
-        course: `${slot.courseCode} - ${slot.courseName}`,
+        courseCode: slot.courseCode,
+        courseName: slot.courseName,
         faculty: slot.facultyName,
         room: slot.roomName,
         students: slot.studentCount
